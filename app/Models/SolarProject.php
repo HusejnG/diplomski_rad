@@ -22,12 +22,19 @@ class SolarProject extends Model
 
     // Statusi radnog toka
     public const STATUS_DRAFT = 'draft';
+
     public const STATUS_CALCULATED = 'calculated';
+
     public const STATUS_SUBMITTED = 'submitted';
+
     public const STATUS_UNDER_REVIEW = 'under_review';
+
     public const STATUS_APPROVED = 'approved';
+
     public const STATUS_SCHEDULED = 'scheduled';
+
     public const STATUS_COMPLETED = 'completed';
+
     public const STATUS_REJECTED = 'rejected';
 
     public const STATUS_LABELS = [
@@ -142,6 +149,12 @@ class SolarProject extends Model
         'installation_cost_bam',
         'total_investment_bam',
         'self_consumption_percent',
+        'self_consumption_source',
+        'self_sufficiency_percent',
+        'include_battery',
+        'battery_id',
+        'battery_cost_bam',
+        'scenario_comparison',
         'annual_savings_year1_bam',
         'simple_payback_years',
         'npv_25y_bam',
@@ -162,6 +175,8 @@ class SolarProject extends Model
             'designer_id' => 'integer',
             'monthly_production' => 'array',
             'cashflow_25y' => 'array',
+            'include_battery' => 'boolean',
+            'scenario_comparison' => 'array',
             'installation_scheduled_at' => 'date',
             'submitted_at' => 'datetime',
             'reviewed_at' => 'datetime',
@@ -204,6 +219,11 @@ class SolarProject extends Model
     public function inverter()
     {
         return $this->belongsTo(Inverter::class);
+    }
+
+    public function battery()
+    {
+        return $this->belongsTo(Battery::class);
     }
 
     public function getStatusLabelAttribute(): string

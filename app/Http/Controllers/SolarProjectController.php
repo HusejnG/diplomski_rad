@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\CalculateSolarProjectRequest;
+use App\Models\Battery;
 use App\Models\SolarProject;
 use App\Services\ProjectCalculationService;
 use DomainException;
@@ -58,7 +59,7 @@ class SolarProjectController extends Controller
     public function show(SolarProject $project)
     {
         $this->authorizeView($project);
-        $project->load(['panel', 'inverter', 'designer', 'statusChanges.user']);
+        $project->load(['panel', 'inverter', 'battery', 'designer', 'statusChanges.user']);
 
         return view('projects.show', compact('project'));
     }
@@ -74,6 +75,7 @@ class SolarProjectController extends Controller
 
         return view('calculator.index', [
             'surfaceTypes' => SolarProject::SURFACE_TYPES,
+            'batteries' => Battery::active()->orderBy('usable_capacity_kwh')->get(),
             'project' => $project,
         ]);
     }

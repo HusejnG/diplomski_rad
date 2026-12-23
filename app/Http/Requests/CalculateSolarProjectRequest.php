@@ -27,9 +27,12 @@ class CalculateSolarProjectRequest extends FormRequest
             'shading' => ['nullable', Rule::in(array_keys(SolarProject::SHADING_LOSS))],
             'avg_monthly_consumption_kwh' => ['required', 'numeric', 'min:1', 'max:100000'],
             'electricity_price_bam_kwh' => ['nullable', 'numeric', 'min:0.01', 'max:2'],
-            // Udio proizvodnje koji se odmah troši u domaćinstvu. Ako ga
-            // korisnik ne unese, procjenjuje ga ProjectCalculationService.
+            // Udio proizvodnje koji se troši u domaćinstvu BEZ baterije. Ako ga
+            // korisnik ne unese, računa se satnom simulacijom.
             'self_consumption_percent' => ['nullable', 'numeric', 'between:0,100'],
+            'include_battery' => ['nullable', 'boolean'],
+            // Prazno = sistem sam bira kapacitet.
+            'battery_id' => ['nullable', 'integer', Rule::exists('batteries', 'id')->where('is_active', true)],
         ];
     }
 

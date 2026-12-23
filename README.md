@@ -21,11 +21,16 @@ redesigned version. The user interface is in Bosnian.
    PVGIS API (v5.2) with the exact location, power, tilt and orientation
    and returns the monthly and yearly production; shading is applied as
    an extra loss.
-4. **Payback.** `FinancialCalculationService` models 25 years of cash
+4. **Hourly self-consumption and battery.** PVGIS `seriescalc` gives the
+   hourly output for 2018-2020 (scaled to the monthly `PVcalc` values).
+   `EnergySimulationService` overlaps it hour by hour with a household
+   load profile, with and without a battery, and the two scenarios are
+   shown side by side.
+5. **Payback.** `FinancialCalculationService` models 25 years of cash
    flow: panel degradation, rising electricity prices, self-consumed vs.
-   exported energy, maintenance and one inverter replacement. It returns
-   the simple payback period and the NPV.
-5. **Order workflow.** A logged-in customer saves the calculation as a
+   exported energy, maintenance, one inverter replacement and battery
+   replacements. It returns the simple payback period and the NPV.
+6. **Order workflow.** A logged-in customer saves the calculation as a
    project and submits it with one click. A designer claims it, can
    adjust the equipment (everything is recalculated), approves or rejects
    it, schedules the installation and marks it completed. Admins also
@@ -45,7 +50,8 @@ calculated → submitted → under_review → approved → scheduled → complet
 
 Laravel 12 (PHP 8.2+), SQLite by default (MySQL via `.env`), Blade,
 Bootstrap 5 and Vite, Leaflet.js with OpenStreetMap/Nominatim for the
-map, Chart.js for production and cash-flow charts, PVGIS API v5.2.
+map, Chart.js for production and cash-flow charts, PVGIS API v5.2 (`PVcalc`
+and `seriescalc`).
 
 ## Running locally
 
@@ -61,6 +67,12 @@ php artisan migrate --seed
 php artisan serve
 ```
 
+Updating an existing installation: `php artisan migrate`, then
+`php artisan db:seed --class=EquipmentSeeder` to add the batteries and
+hybrid inverters (this also resets the prices of the seeded models).
+Projects saved earlier keep their old, optimistic numbers until they are
+recalculated; the app shows a warning on them.
+
 Demo accounts created by the seeder (password `password` for all):
 `admin@solar.test`, `projektant@solar.test` (designer),
 `korisnik@solar.test` (customer). Emails go to the log
@@ -72,9 +84,10 @@ Demo accounts created by the seeder (password `password` for all):
 php artisan test
 ```
 
-62 tests: the calculator and its validation, the order workflow and
+79 tests: the calculator and its validation, the order workflow and
 who may perform which step, status history and customer emails, the
-automatic system design, and the financial model. PVGIS is faked with
+automatic system design, the hourly and battery simulation, and the
+financial model. PVGIS is faked with
 `Http::fake()`, so the tests don't depend on the external service.
 GitHub Actions runs them on every push.
 
@@ -85,7 +98,23 @@ panel degradation per year, 2 % yearly electricity price increase,
 exported energy paid at 50 % of the retail price, 120 BAM yearly
 maintenance, 5 % discount rate for NPV, one inverter replacement when
 its warranty ends. The equipment catalogue is seeded with representative
-models and prices in BAM and is maintained by the admin.
+models, specifications and prices in BAM (indicative, check against
+datasheets) and is maintained by the admin.
+
+Simulation assumptions and limitations:
+
+- The load profile (`HouseholdLoadProfile`) is an illustrative daily
+  curve with morning and evening peaks and higher winter use, not a
+  measured or standardised profile. Its smoothness tends to overstate
+  self-consumption. Self-consumption without a battery can be entered
+  manually instead.
+- The battery charges from solar only; 90 % of its usable capacity is
+  used as the lifetime average. It is replaced at today's price after 15
+  years or when its cycles run out. Round-trip losses are included.
+- A battery needs a hybrid inverter of the same voltage class (LV/HV).
+  Brand compatibility is not modelled; the designer has to check it.
+- Automatic battery size: about 1 kWh per 1,000 kWh of yearly use.
+- The first-year self-consumption share is kept for all 25 years.
 
 ## Opis na bosanskom: Solarko - sistem za projektovanje i procjenu isplativosti solarnih elektrana
 
@@ -202,6 +231,10 @@ dokumentovane kao konstante u kodu i mogu se lako izmijeniti:
 - diskontna stopa za NPV: 5%
 - zamjena invertora jednokratno nakon isteka njegove garancije
 
-Udio samopotrošnje (koliko se proizvedene energije odmah potroši u domaćinstvu, a koliko se
-predaje u mrežu) korisnik može ručno unijeti u naprednim postavkama, ili ostaviti prazno da ga
-sistem procijeni na osnovu odnosa veličine sistema i potrošnje.
+Udio samopotrošnje računa se satnom simulacijom: PVGIS `seriescalc` (2018-2020, usklađeno sa
+mjesečnim vrijednostima iz `PVcalc`) preklapa se sa pretpostavljenim profilom potrošnje
+domaćinstva, bez baterije i sa baterijom. Profil je ilustrativan (nije izmjeren niti
+standardizovan) i vjerovatno blago precjenjuje samopotrošnju, pa se vrijednost bez baterije može
+unijeti i ručno. Baterija se puni samo iz panela, koristi se prosječno 90 % iskoristivog
+kapaciteta, a mijenja se nakon 15 godina ili po isteku ciklusa. Specifikacije i cijene baterija
+u katalogu su orijentacione.

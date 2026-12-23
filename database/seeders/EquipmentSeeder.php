@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Battery;
 use App\Models\Inverter;
 use App\Models\Panel;
 use Illuminate\Database\Seeder;
@@ -44,8 +45,11 @@ class EquipmentSeeder extends Seeder
             ['manufacturer' => 'Huawei', 'model' => 'SUN2000-10KTL-M1', 'type' => 'string', 'rated_power_kw' => 10.0, 'max_pv_power_kw' => 15.0, 'phases' => 3, 'price_bam' => 3200.00, 'warranty_years' => 10],
             ['manufacturer' => 'Growatt', 'model' => 'MIN 6000TL-X', 'type' => 'string', 'rated_power_kw' => 6.0, 'max_pv_power_kw' => 9.0, 'phases' => 1, 'price_bam' => 1750.00, 'warranty_years' => 10],
             ['manufacturer' => 'Growatt', 'model' => 'MOD 15KTL3-X', 'type' => 'string', 'rated_power_kw' => 15.0, 'max_pv_power_kw' => 22.5, 'phases' => 3, 'price_bam' => 4400.00, 'warranty_years' => 10],
-            ['manufacturer' => 'Fronius', 'model' => 'Symo GEN24 8.0 Plus', 'type' => 'hibridni', 'rated_power_kw' => 8.0, 'max_pv_power_kw' => 12.0, 'phases' => 3, 'price_bam' => 5200.00, 'warranty_years' => 10],
+            ['manufacturer' => 'Fronius', 'model' => 'Symo GEN24 8.0 Plus', 'type' => 'hibridni', 'battery_voltage' => 'hv', 'rated_power_kw' => 8.0, 'max_pv_power_kw' => 12.0, 'phases' => 3, 'price_bam' => 5200.00, 'warranty_years' => 10],
             ['manufacturer' => 'SolarEdge', 'model' => 'SE10K-RWS', 'type' => 'hibridni', 'rated_power_kw' => 10.0, 'max_pv_power_kw' => 13.0, 'phases' => 3, 'price_bam' => 5600.00, 'warranty_years' => 12],
+            ['manufacturer' => 'Deye', 'model' => 'SUN-5K-SG03LP1-EU', 'type' => 'hibridni', 'battery_voltage' => 'lv', 'rated_power_kw' => 5.0, 'max_pv_power_kw' => 6.5, 'phases' => 1, 'price_bam' => 2400.00, 'warranty_years' => 10],
+            ['manufacturer' => 'Deye', 'model' => 'SUN-8K-SG04LP3-EU', 'type' => 'hibridni', 'battery_voltage' => 'lv', 'rated_power_kw' => 8.0, 'max_pv_power_kw' => 10.4, 'phases' => 3, 'price_bam' => 3800.00, 'warranty_years' => 10],
+            ['manufacturer' => 'Deye', 'model' => 'SUN-12K-SG04LP3-EU', 'type' => 'hibridni', 'battery_voltage' => 'lv', 'rated_power_kw' => 12.0, 'max_pv_power_kw' => 15.6, 'phases' => 3, 'price_bam' => 4600.00, 'warranty_years' => 10],
             ['manufacturer' => 'Deye', 'model' => 'SUN-20K-G03', 'type' => 'string', 'rated_power_kw' => 20.0, 'max_pv_power_kw' => 30.0, 'phases' => 3, 'price_bam' => 6100.00, 'warranty_years' => 10],
         ];
 
@@ -53,6 +57,23 @@ class EquipmentSeeder extends Seeder
             Inverter::updateOrCreate(
                 ['manufacturer' => $inverter['manufacturer'], 'model' => $inverter['model']],
                 $inverter + ['is_active' => true]
+            );
+        }
+
+        // Specifikacije i cijene su orijentacione - provjeriti prema tehničkim listovima.
+        $batteries = [
+            ['manufacturer' => 'Pylontech', 'model' => 'US5000', 'voltage_class' => 'lv', 'capacity_kwh' => 4.80, 'usable_capacity_kwh' => 4.56, 'max_charge_kw' => 2.4, 'max_discharge_kw' => 2.4, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 92, 'price_bam' => 2100.00, 'warranty_years' => 10],
+            ['manufacturer' => 'Pylontech', 'model' => '2 × US5000', 'voltage_class' => 'lv', 'capacity_kwh' => 9.60, 'usable_capacity_kwh' => 9.12, 'max_charge_kw' => 4.8, 'max_discharge_kw' => 4.8, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 92, 'price_bam' => 4100.00, 'warranty_years' => 10],
+            ['manufacturer' => 'Deye', 'model' => 'SE-G5.1 Pro', 'voltage_class' => 'lv', 'capacity_kwh' => 5.12, 'usable_capacity_kwh' => 4.60, 'max_charge_kw' => 2.56, 'max_discharge_kw' => 2.56, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 92, 'price_bam' => 2000.00, 'warranty_years' => 10],
+            ['manufacturer' => 'BYD', 'model' => 'Battery-Box Premium HVS 5.1', 'voltage_class' => 'hv', 'capacity_kwh' => 5.12, 'usable_capacity_kwh' => 5.12, 'max_charge_kw' => 5.1, 'max_discharge_kw' => 5.1, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 94, 'price_bam' => 4200.00, 'warranty_years' => 10],
+            ['manufacturer' => 'BYD', 'model' => 'Battery-Box Premium HVS 7.7', 'voltage_class' => 'hv', 'capacity_kwh' => 7.68, 'usable_capacity_kwh' => 7.68, 'max_charge_kw' => 7.7, 'max_discharge_kw' => 7.7, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 94, 'price_bam' => 5800.00, 'warranty_years' => 10],
+            ['manufacturer' => 'BYD', 'model' => 'Battery-Box Premium HVS 10.2', 'voltage_class' => 'hv', 'capacity_kwh' => 10.24, 'usable_capacity_kwh' => 10.24, 'max_charge_kw' => 10.2, 'max_discharge_kw' => 10.2, 'cycle_life' => 6000, 'round_trip_efficiency_percent' => 94, 'price_bam' => 7400.00, 'warranty_years' => 10],
+        ];
+
+        foreach ($batteries as $battery) {
+            Battery::updateOrCreate(
+                ['manufacturer' => $battery['manufacturer'], 'model' => $battery['model']],
+                $battery + ['is_active' => true]
             );
         }
     }

@@ -17,7 +17,7 @@ class InverterController extends Controller
 
     public function create()
     {
-        return view('admin.inverters.form', ['inverter' => new Inverter()]);
+        return view('admin.inverters.form', ['inverter' => new Inverter]);
     }
 
     public function store(Request $request)
@@ -52,6 +52,7 @@ class InverterController extends Controller
             'manufacturer' => ['required', 'string', 'max:255'],
             'model' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', 'max:255'],
+            'battery_voltage' => ['nullable', 'in:lv,hv'],
             'rated_power_kw' => ['required', 'numeric', 'min:0.5', 'max:1000'],
             'max_pv_power_kw' => ['required', 'numeric', 'min:0.5', 'max:1500'],
             'phases' => ['required', 'integer', 'in:1,3'],
@@ -61,6 +62,8 @@ class InverterController extends Controller
         ]);
 
         $data['is_active'] = $request->boolean('is_active');
+        // Naponska klasa baterije ima smisla samo za hibridni invertor.
+        $data['battery_voltage'] = $data['type'] === 'hibridni' ? ($data['battery_voltage'] ?? null) : null;
 
         return $data;
     }

@@ -7,30 +7,12 @@ use App\Models\Panel;
 use App\Models\SolarProject;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
+use Tests\Concerns\FakesPvgis;
 use Tests\TestCase;
 
 class SolarCalculationTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private function fakePvgis(): void
-    {
-        Http::fake([
-            're.jrc.ec.europa.eu/*' => Http::response([
-                'outputs' => [
-                    'monthly' => [
-                        'fixed' => collect(range(1, 12))->map(fn ($m) => [
-                            'month' => $m,
-                            'E_d' => 12.5,
-                            'E_m' => 380.0,
-                            'H(i)_d' => 4.2,
-                        ])->all(),
-                    ],
-                ],
-            ], 200),
-        ]);
-    }
+    use FakesPvgis, RefreshDatabase;
 
     private function seedEquipment(): void
     {

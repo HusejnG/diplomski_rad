@@ -126,9 +126,9 @@
                                             <input type="number" step="0.001" min="0.01" id="electricity_price_bam_kwh" name="electricity_price_bam_kwh" class="form-control" value="{{ old('electricity_price_bam_kwh', $project->electricity_price_bam_kwh ?? 0.180) }}">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label">Samopotrošnja (%)</label>
-                                            <input type="number" step="1" min="0" max="100" id="self_consumption_percent" name="self_consumption_percent" class="form-control" value="{{ old('self_consumption_percent') }}" placeholder="auto">
-                                            <div class="form-text">Prazno = procjena na osnovu veličine sistema i potrošnje.</div>
+                                            <label class="form-label">Samopotrošnja bez baterije (%)</label>
+                                            <input type="number" step="1" min="0" max="100" id="self_consumption_percent" name="self_consumption_percent" class="form-control" value="{{ old('self_consumption_percent', isset($project) && $project->self_consumption_source === 'manual' ? ($project->scenario_comparison['without_battery']['self_consumption_percent'] ?? null) : null) }}" placeholder="auto">
+                                            <div class="form-text">Prazno = satna simulacija.</div>
                                         </div>
                                     </div>
                                 </div>
@@ -143,6 +143,19 @@
                             <label class="form-label">Prosječna mjesečna potrošnja (kWh)</label>
                             <input type="number" step="1" min="1" id="avg_monthly_consumption_kwh" name="avg_monthly_consumption_kwh" class="form-control" style="max-width: 260px;" value="{{ old('avg_monthly_consumption_kwh', $project->avg_monthly_consumption_kwh ?? 350) }}" required>
                             <div class="form-text">Pogledajte prosjek na Vašim računima za struju u posljednjih 12 mjeseci.</div>
+
+                            <div class="form-check form-switch mt-3">
+                                <input class="form-check-input" type="checkbox" role="switch" id="include_battery" name="include_battery" value="1" {{ old('include_battery', $project->include_battery ?? false) ? 'checked' : '' }}>
+                                <label class="form-check-label fw-semibold" for="include_battery">Uključi bateriju u ponudu</label>
+                            </div>
+                            <div class="form-text mb-2">Poređenje sa i bez baterije prikazuje se u oba slučaja.</div>
+                            <label class="form-label small" for="battery_id">Baterija</label>
+                            <select id="battery_id" name="battery_id" class="form-select" style="max-width: 420px;">
+                                <option value="">Automatski odabir prema potrošnji</option>
+                                @foreach($batteries as $battery)
+                                    <option value="{{ $battery->id }}" {{ (int) old('battery_id', $project->battery_id ?? 0) === $battery->id ? 'selected' : '' }}>{{ $battery->label }}</option>
+                                @endforeach
+                            </select>
                         </div>
                     </div>
 
@@ -197,6 +210,19 @@
                                     <div class="h4 fw-bold kpi mb-0" id="kpiNpv">-</div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <div class="card shadow-sm rounded-4 mb-3 result-card">
+                        <div class="card-body p-4">
+                            <h3 class="h6 fw-bold mb-3">Bez baterije i sa baterijom</h3>
+                            <div class="table-responsive">
+                                <table class="table table-sm small mb-2">
+                                    <thead><tr><th></th><th class="text-end">Bez baterije</th><th class="text-end">Sa baterijom</th></tr></thead>
+                                    <tbody id="comparisonBody"></tbody>
+                                </table>
+                            </div>
+                            <div class="text-muted small" id="comparisonNote"></div>
                         </div>
                     </div>
 
@@ -390,6 +416,39 @@
                 });
             }
 
+            function renderComparison(data) {
+                const without = data.scenarios.without_battery;
+                const withBattery = data.scenarios.with_battery;
+                const years = s => s.simple_payback_years ? s.simple_payback_years + ' god.' : 'preko 25 god.';
+                const rows = [
+                    ['Investicija', s => bam(s.total_investment_bam)],
+                    ['Samopotrošnja', s => Math.round(s.self_consumption_percent) + ' %'],
+                    ['Pokrivenost potrošnje', s => Math.round(s.self_sufficiency_percent) + ' %'],
+                    ['Ušteda u 1. godini', s => bam(s.annual_savings_year1_bam)],
+                    ['Period povrata', years],
+                    ['NPV (25 god.)', s => bam(s.npv_25y_bam)],
+                ];
+                const body = document.getElementById('comparisonBody');
+                body.replaceChildren(...rows.map(([label, format]) => {
+                    const tr = document.createElement('tr');
+                    [label, format(without), withBattery ? format(withBattery) : '-'].forEach((text, i) => {
+                        const td = document.createElement('td');
+                        td.textContent = text;
+                        if (i > 0) td.className = 'text-end fw-semibold';
+                        tr.appendChild(td);
+                    });
+                    return tr;
+                }));
+
+                const notes = [];
+                if (withBattery) notes.push(`Baterija: ${withBattery.battery}, pretpostavljena zamjena svakih ${withBattery.battery_lifetime_years} god.`);
+                else notes.push('U katalogu nema baterije sa kompatibilnim invertorom.');
+                notes.push(data.self_consumption_source === 'manual'
+                    ? 'Samopotrošnja bez baterije je ručno unesena.'
+                    : 'Satna simulacija: PVGIS proizvodnja i pretpostavljeni profil potrošnje domaćinstva.');
+                document.getElementById('comparisonNote').textContent = notes.join(' ');
+            }
+
             document.getElementById('calcForm').addEventListener('submit', async function (e) {
                 e.preventDefault();
                 const btn = document.getElementById('calcBtn');
@@ -421,6 +480,7 @@
                     document.getElementById('systemSummary').innerHTML = `
                         <div class="d-flex justify-content-between border-bottom py-2"><span>Panel</span><strong>${data.system.panel.manufacturer} ${data.system.panel.model} × ${data.system.panel_quantity}</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2"><span>Invertor</span><strong>${data.system.inverter.manufacturer} ${data.system.inverter.model} × ${data.system.inverter_quantity}</strong></div>
+                        <div class="d-flex justify-content-between border-bottom py-2"><span>Baterija</span><strong>${data.include_battery ? data.scenarios.with_battery.battery : 'bez baterije'}</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2"><span>Snaga sistema</span><strong>${data.system.system_power_kwp.toFixed(2)} kWp</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2"><span>Iskoristiva površina</span><strong>${data.system.usable_area_sqm.toFixed(1)} m²</strong></div>
                         <div class="d-flex justify-content-between py-2"><span>Godišnja proizvodnja</span><strong>${Math.round(data.production.annual_kwh).toLocaleString('bs-BA')} kWh</strong></div>
@@ -431,6 +491,7 @@
                     document.getElementById('kpiSavings').textContent = bam(data.financials.annual_savings_year1_bam);
                     document.getElementById('kpiNpv').textContent = bam(data.financials.npv_25y_bam);
 
+                    renderComparison(data);
                     renderCharts(data.production, data.financials.cashflow);
 
                     window.lastCalculation = payload;
@@ -448,10 +509,12 @@
             if (saveForm) {
                 saveForm.addEventListener('submit', function () {
                     const calcForm = document.getElementById('calcForm');
+                    saveForm.querySelectorAll('[data-synced]').forEach(el => el.remove());
                     new FormData(calcForm).forEach((value, key) => {
                         if (saveForm.querySelector(`[name="${key}"]`)) return;
                         const input = document.createElement('input');
                         input.type = 'hidden';
+                        input.dataset.synced = '1';
                         input.name = key;
                         input.value = value;
                         saveForm.appendChild(input);

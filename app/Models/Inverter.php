@@ -16,6 +16,7 @@ class Inverter extends Model
         'manufacturer',
         'model',
         'type',
+        'battery_voltage',
         'rated_power_kw',
         'max_pv_power_kw',
         'phases',

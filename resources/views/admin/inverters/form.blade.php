@@ -28,6 +28,15 @@
                             </select>
                         </div>
                         <div class="col-md-4">
+                            <x-input-label value="Baterija (samo hibridni)" />
+                            <select name="battery_voltage" class="form-select mt-1">
+                                <option value="">Nije podržana</option>
+                                @foreach(\App\Models\Battery::VOLTAGE_CLASSES as $val => $label)
+                                    <option value="{{ $val }}" {{ old('battery_voltage', $inverter->battery_voltage) === $val ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-4">
                             <x-input-label value="Nazivna AC snaga (kW)" />
                             <x-text-input type="number" step="0.1" name="rated_power_kw" class="mt-1 w-100" value="{{ old('rated_power_kw', $inverter->rated_power_kw) }}" required />
                         </div>

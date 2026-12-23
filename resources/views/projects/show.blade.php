@@ -69,6 +69,7 @@
                         <div class="row small">
                             <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Panel</span><strong>{{ $project->panel?->label }} × {{ $project->panel_quantity }}</strong></div>
                             <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Invertor</span><strong>{{ $project->inverter?->label }} × {{ $project->inverter_quantity }}</strong></div>
+                            <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Baterija</span><strong>{{ $project->include_battery ? ($project->battery?->label ?? 'uklonjena iz kataloga') : 'bez baterije' }}</strong></div>
                             <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Snaga sistema</span><strong>{{ $project->system_power_kwp }} kWp</strong></div>
                             <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Tip površine</span><strong>{{ $project->surface_type_label }}</strong></div>
                             <div class="col-sm-6 d-flex justify-content-between border-bottom py-2"><span>Iskoristiva površina</span><strong>{{ $project->usable_area_sqm }} m²</strong></div>
@@ -76,6 +77,8 @@
                         </div>
                     </div>
                 </div>
+
+                <x-scenario-comparison :project="$project" />
 
                 <div class="card rounded-4 shadow-sm mb-4">
                     <div class="card-body p-4">
