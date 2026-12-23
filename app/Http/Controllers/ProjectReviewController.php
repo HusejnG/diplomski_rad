@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Battery;
 use App\Models\Inverter;
 use App\Models\Panel;
 use App\Models\SolarProject;
-use App\Services\FinancialCalculationService;
+use App\Services\ProjectCalculationService;
 use App\Services\SystemDesignService;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use RuntimeException;
 
 /**
  * Radni prostor projektanta (i admina): pregled pristiglih narudžbi,
@@ -52,12 +54,13 @@ class ProjectReviewController extends Controller
     public function show(SolarProject $project)
     {
         $this->authorizeReviewer($project, allowUnclaimedSubmission: true);
-        $project->load(['panel', 'inverter', 'user', 'statusChanges.user']);
+        $project->load(['panel', 'inverter', 'battery', 'user', 'statusChanges.user']);
 
         return view('review.show', [
             'project' => $project,
             'panels' => Panel::active()->orderBy('power_w')->get(),
             'inverters' => Inverter::active()->orderBy('rated_power_kw')->get(),
+            'batteries' => Battery::active()->orderBy('usable_capacity_kwh')->get(),
         ]);
     }
 
@@ -76,15 +79,15 @@ class ProjectReviewController extends Controller
     }
 
     /**
-     * Projektant može ručno prilagoditi predloženu opremu (npr. drugi panel
-     * ili invertor, drugačiji broj komada) prije odobravanja. Proizvodnja i
-     * finansijski rezultati se ponovo izračunavaju.
+     * Projektant može ručno prilagoditi predloženu opremu (npr. drugi panel,
+     * invertor ili bateriju, drugačiji broj komada) prije odobravanja.
+     * Proizvodnja, simulacija i finansijski rezultati se ponovo izračunavaju.
      */
     public function updateDesign(
         Request $request,
         SolarProject $project,
         SystemDesignService $designService,
-        FinancialCalculationService $financialService,
+        ProjectCalculationService $calculationService,
     ) {
         $this->authorizeReviewer($project);
 
@@ -97,58 +100,82 @@ class ProjectReviewController extends Controller
             'panel_quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'inverter_id' => ['required', 'exists:inverters,id'],
             'inverter_quantity' => ['required', 'integer', 'min:1', 'max:1000'],
+            'battery_id' => ['nullable', 'exists:batteries,id'],
             'electricity_price_bam_kwh' => ['required', 'numeric', 'min:0.01', 'max:2'],
-            'self_consumption_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            // Prazno = izračunati satnom simulacijom.
+            'self_consumption_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'installation_cost_bam' => ['required', 'numeric', 'min:0'],
             'designer_notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $panel = Panel::findOrFail($data['panel_id']);
         $inverter = Inverter::findOrFail($data['inverter_id']);
+        $battery = isset($data['battery_id']) ? Battery::findOrFail($data['battery_id']) : null;
+
+        if ($battery && ($inverter->type !== 'hibridni' || $inverter->battery_voltage !== $battery->voltage_class)) {
+            return back()->withInput()->with('error', 'Odabrana baterija traži hibridni invertor iste naponske klase.');
+        }
 
         $systemPowerKwp = round(($data['panel_quantity'] * $panel->power_w) / 1000, 3);
+        $consumption = (float) $project->avg_monthly_consumption_kwh;
+        $installation = (float) $data['installation_cost_bam'];
+        $batteryWork = SystemDesignService::BATTERY_INSTALLATION_COST_BAM;
 
-        $production = $designService->estimateProduction(
-            latitude: (float) $project->latitude,
-            longitude: (float) $project->longitude,
-            systemPowerKwp: $systemPowerKwp,
-            tiltDeg: (float) $project->tilt_deg,
-            azimuthDeg: (float) $project->azimuth_deg,
-            mountingPlace: $project->mounting_place,
-            shading: $project->shading,
-        );
+        $chosen = [
+            'inverter' => $inverter,
+            'inverter_quantity' => (int) $data['inverter_quantity'],
+            'battery' => $battery,
+            'installation_cost_bam' => $installation,
+        ];
 
-        $equipmentCost = round($data['panel_quantity'] * $panel->price_bam + $data['inverter_quantity'] * $inverter->price_bam, 2);
-        $totalInvestment = round($equipmentCost + $data['installation_cost_bam'], 2);
+        try {
+            // Drugi scenario (za poređenje) sistem sastavlja sam.
+            if ($battery) {
+                [$otherInverter, $otherQuantity] = $designService->pickInverter($systemPowerKwp);
+                $without = [
+                    'inverter' => $otherInverter,
+                    'inverter_quantity' => $otherQuantity,
+                    'battery' => null,
+                    'installation_cost_bam' => max(0, $installation - $batteryWork),
+                ];
+                $with = $chosen;
+            } else {
+                $without = $chosen;
+                $auto = $designService->pickBatterySetup($systemPowerKwp, $consumption);
+                $with = $auto ? $auto + ['installation_cost_bam' => $installation + $batteryWork] : null;
+            }
 
-        $financials = $financialService->calculate(
-            totalInvestmentBam: $totalInvestment,
-            annualProductionKwh: $production['annual_kwh'],
-            electricityPriceBamKwh: $data['electricity_price_bam_kwh'],
-            selfConsumptionPercent: $data['self_consumption_percent'],
-            inverterWarrantyYears: $inverter->warranty_years,
-            inverterReplacementCostBam: $inverter->price_bam * $data['inverter_quantity'],
-        );
+            $result = $calculationService->evaluate(
+                site: [
+                    'latitude' => (float) $project->latitude,
+                    'longitude' => (float) $project->longitude,
+                    'tilt_deg' => (float) $project->tilt_deg,
+                    'azimuth_deg' => (float) $project->azimuth_deg,
+                    'mounting_place' => $project->mounting_place,
+                    'shading' => $project->shading,
+                ],
+                systemPowerKwp: $systemPowerKwp,
+                panelCostBam: $data['panel_quantity'] * $panel->price_bam,
+                avgMonthlyConsumptionKwh: $consumption,
+                electricityPriceBamKwh: (float) $data['electricity_price_bam_kwh'],
+                manualSelfConsumptionPercent: isset($data['self_consumption_percent'])
+                    ? (float) $data['self_consumption_percent'] : null,
+                withoutBattery: $without,
+                withBattery: $with,
+                includeBattery: $battery !== null,
+            );
+        } catch (RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
 
-        $project->update([
+        // Ručni unos se odnosi na sistem bez baterije - pamti se ta vrijednost,
+        // da se pri sljedećem snimanju dobitak baterije ne bi dodao dvaput.
+        $project->update(array_merge($calculationService->resultAttributes($result), [
             'panel_id' => $panel->id,
             'panel_quantity' => $data['panel_quantity'],
-            'inverter_id' => $inverter->id,
-            'inverter_quantity' => $data['inverter_quantity'],
             'system_power_kwp' => $systemPowerKwp,
-            'annual_production_kwh' => $production['annual_kwh'],
-            'monthly_production' => $production['monthly'],
-            'equipment_cost_bam' => $equipmentCost,
-            'installation_cost_bam' => $data['installation_cost_bam'],
-            'total_investment_bam' => $totalInvestment,
-            'electricity_price_bam_kwh' => $data['electricity_price_bam_kwh'],
-            'self_consumption_percent' => $financials['self_consumption_percent'],
-            'annual_savings_year1_bam' => $financials['annual_savings_year1_bam'],
-            'simple_payback_years' => $financials['simple_payback_years'],
-            'npv_25y_bam' => $financials['npv_25y_bam'],
-            'cashflow_25y' => $financials['cashflow'],
             'designer_notes' => $data['designer_notes'] ?? $project->designer_notes,
-        ]);
+        ]));
 
         return redirect()->route('review.show', $project)->with('success', 'Sistem je prilagođen i ponovo izračunat.');
     }

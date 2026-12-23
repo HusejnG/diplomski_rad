@@ -8,8 +8,8 @@ use App\Models\SolarProject;
 use App\Models\User;
 use App\Notifications\ProjectStatusChanged;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Tests\Concerns\FakesPvgis;
 use Tests\TestCase;
 
 /**
@@ -18,7 +18,7 @@ use Tests\TestCase;
  */
 class ProjectWorkflowTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesPvgis, RefreshDatabase;
 
     private User $customer;
 
@@ -26,13 +26,7 @@ class ProjectWorkflowTest extends TestCase
     {
         parent::setUp();
 
-        Http::fake([
-            're.jrc.ec.europa.eu/*' => Http::response([
-                'outputs' => ['monthly' => ['fixed' => collect(range(1, 12))->map(fn ($m) => [
-                    'month' => $m, 'E_d' => 12.5, 'E_m' => 380.0, 'H(i)_d' => 4.2,
-                ])->all()]],
-            ], 200),
-        ]);
+        $this->fakePvgis();
 
         Panel::factory()->create([
             'manufacturer' => 'TestPanel', 'model' => 'TP-450', 'power_w' => 450,

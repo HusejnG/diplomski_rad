@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\CalculateSolarProjectRequest;
+use App\Models\Battery;
 use App\Models\SolarProject;
 use App\Services\ProjectCalculationService;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,7 @@ class SolarCalculatorController extends Controller
     {
         return view('calculator.index', [
             'surfaceTypes' => SolarProject::SURFACE_TYPES,
+            'batteries' => Battery::active()->orderBy('usable_capacity_kwh')->get(),
         ]);
     }
 
@@ -50,6 +52,9 @@ class SolarCalculatorController extends Controller
             ],
             'production' => $result['production'],
             'financials' => $result['financials'],
+            'include_battery' => $result['include_battery'],
+            'self_consumption_source' => $result['self_consumption_source'],
+            'scenarios' => $calculationService->summariseScenarios($result['scenarios']),
             'electricity_price_bam_kwh' => $result['electricity_price_bam_kwh'],
         ]);
     }

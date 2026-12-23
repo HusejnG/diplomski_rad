@@ -93,4 +93,27 @@ class FinancialCalculationServiceTest extends TestCase
         $this->assertEquals(100.0, $this->calculate(['selfConsumptionPercent' => 150.0])['self_consumption_percent']);
         $this->assertEquals(0.0, $this->calculate(['selfConsumptionPercent' => -10.0])['self_consumption_percent']);
     }
+
+    public function test_exported_energy_can_be_less_than_what_is_not_self_consumed(): void
+    {
+        // 60 % potrošeno, 30 % predato, 10 % izgubljeno u bateriji: 6000 * (0,6 * 0,20 + 0,3 * 0,10) = 900
+        $result = $this->calculate(['exportPercent' => 30.0]);
+
+        $this->assertEqualsWithDelta(900.0, $result['annual_savings_year1_bam'], 0.01);
+    }
+
+    public function test_the_battery_is_replaced_at_the_end_of_each_lifetime_but_not_in_the_last_year(): void
+    {
+        $base = $this->calculate();
+        $battery = $this->calculate(['batteryLifetimeYears' => 5, 'batteryReplacementCostBam' => 3000.0]);
+
+        $replacementYears = [];
+        foreach ($battery['cashflow'] as $i => $row) {
+            if ($row['costs_bam'] - $base['cashflow'][$i]['costs_bam'] > 2999) {
+                $replacementYears[] = $row['year'];
+            }
+        }
+
+        $this->assertSame([5, 10, 15, 20], $replacementYears);
+    }
 }

@@ -11,16 +11,25 @@ use RuntimeException;
  * Klijent za PVGIS (Photovoltaic Geographical Information System) API
  * Evropske komisije - https://re.jrc.ec.europa.eu/api/v5_2/PVcalc
  *
- * Vraća procijenjenu mjesečnu i godišnju proizvodnju energije za zadatu
- * lokaciju, snagu sistema, nagib, orijentaciju i tip montaže.
+ * calculate() vraća procijenjenu mjesečnu i godišnju proizvodnju energije za
+ * zadatu lokaciju, snagu sistema, nagib, orijentaciju i tip montaže (PVcalc).
+ * hourly() vraća satnu seriju snage sistema (seriescalc), koja se koristi za
+ * simulaciju samopotrošnje i baterije.
  */
 class PvgisService
 {
     private const BASE_URL = 'https://re.jrc.ec.europa.eu/api/v5_2/PVcalc';
 
+    private const HOURLY_URL = 'https://re.jrc.ec.europa.eu/api/v5_2/seriescalc';
+
+    // Posljednje tri godine dostupne u PVGIS 5.2. Svaka godina se simulira
+    // zasebno: prosjek po satima preko više godina bi "izgladio" oblačne i
+    // vedre dane i time precijenio samopotrošnju.
+    public const HOURLY_START_YEAR = 2018;
+
+    public const HOURLY_END_YEAR = 2020;
+
     /**
-     * @param  float  $latitude
-     * @param  float  $longitude
      * @param  float  $peakPowerKwp  instalisana (vršna) snaga sistema u kWp
      * @param  float  $systemLossPercent  procijenjeni gubici sistema u %
      * @param  float  $tiltDeg  nagib panela u stepenima (0 = horizontalno)
@@ -91,6 +100,74 @@ class PvgisService
                 'annual_kwh' => round($annual, 2),
                 'monthly' => $monthly,
             ];
+        });
+    }
+
+    /**
+     * Satna proizvodnja sistema od 1 kWp (snaga linearno skalira rezultat, pa
+     * se isti keširani odgovor koristi za sve veličine sistema na lokaciji).
+     *
+     * @return array<int, array{0: string, 1: float}> parovi [UTC vrijeme "Ymd:Hi", kWh po kWp u tom satu]
+     */
+    public function hourly(
+        float $latitude,
+        float $longitude,
+        float $systemLossPercent,
+        float $tiltDeg,
+        float $azimuthDeg,
+        string $mountingPlace = 'free',
+    ): array {
+        $cacheKey = 'pvgis-hourly:'.md5(json_encode([
+            round($latitude, 4), round($longitude, 4), round($systemLossPercent, 1),
+            round($tiltDeg, 1), round($azimuthDeg, 1), $mountingPlace,
+            self::HOURLY_START_YEAR, self::HOURLY_END_YEAR,
+        ]));
+
+        return Cache::remember($cacheKey, now()->addDays(14), function () use (
+            $latitude, $longitude, $systemLossPercent, $tiltDeg, $azimuthDeg, $mountingPlace
+        ) {
+            try {
+                $response = Http::timeout(60)->get(self::HOURLY_URL, [
+                    'lat' => $latitude,
+                    'lon' => $longitude,
+                    'startyear' => self::HOURLY_START_YEAR,
+                    'endyear' => self::HOURLY_END_YEAR,
+                    'pvcalculation' => 1,
+                    'peakpower' => 1,
+                    'loss' => $systemLossPercent,
+                    'angle' => $tiltDeg,
+                    'aspect' => $azimuthDeg,
+                    'mountingplace' => $mountingPlace,
+                    'outputformat' => 'json',
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('PVGIS satni zahtjev nije uspio: '.$e->getMessage());
+                throw new RuntimeException('Ne mogu kontaktirati PVGIS servis. Pokušajte ponovo kasnije.');
+            }
+
+            if (! $response->successful()) {
+                Log::warning('PVGIS API greška (seriescalc): '.$response->body());
+                throw new RuntimeException('PVGIS servis je vratio grešku za satne podatke na zadatoj lokaciji.');
+            }
+
+            $rows = $response->json('outputs.hourly');
+
+            if (! is_array($rows) || $rows === []) {
+                throw new RuntimeException('PVGIS nije vratio satne podatke za zadatu lokaciju.');
+            }
+
+            $series = [];
+
+            foreach ($rows as $row) {
+                if (! isset($row['time'], $row['P'])) {
+                    throw new RuntimeException('PVGIS satni podaci nisu u očekivanom formatu.');
+                }
+
+                // P je prosječna snaga u vatima tokom sata -> kWh = W / 1000.
+                $series[] = [(string) $row['time'], (float) $row['P'] / 1000];
+            }
+
+            return $series;
         });
     }
 }

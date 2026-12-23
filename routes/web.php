@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\BatteryController;
 use App\Http\Controllers\Admin\InverterController;
 use App\Http\Controllers\Admin\PanelController;
 use App\Http\Controllers\ProfileController;
@@ -58,6 +59,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::resource('panels', PanelController::class)->except(['show']);
         Route::resource('inverters', InverterController::class)->except(['show']);
+        Route::resource('batteries', BatteryController::class)->except(['show']);
     });
 });
 

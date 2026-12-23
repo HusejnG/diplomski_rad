@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Battery;
 use App\Models\Inverter;
 use App\Models\Panel;
 use App\Models\SolarProject;
@@ -24,6 +25,17 @@ class SystemDesignService
 
     // Standardna cijena ugradnje (radovi, kablovi, konstrukcija, projektovanje) po kWp.
     private const INSTALLATION_COST_BAM_PER_KWP = 900;
+
+    // Dodatni radovi i materijal za ugradnju baterije.
+    public const BATTERY_INSTALLATION_COST_BAM = 600;
+
+    // Orijentaciono pravilo: oko 1 kWh iskoristivog kapaciteta na 1000 kWh godišnje potrošnje.
+    private const BATTERY_KWH_PER_ANNUAL_MWH = 1.0;
+
+    // Dozvoljeno odstupanje od ciljanog kapaciteta pri izboru po cijeni (±35 %).
+    private const BATTERY_SIZE_TOLERANCE = 0.35;
+
+    public const SYSTEM_LOSS_PERCENT = 14;
 
     public function __construct(private PvgisService $pvgis) {}
 
@@ -96,26 +108,79 @@ class SystemDesignService
     }
 
     /**
+     * Bira bateriju i kompatibilan hibridni invertor. Za zadatu bateriju samo
+     * traži invertor. Inače među baterijama čiji je kapacitet blizu potrebama
+     * bira najjeftiniji par baterija + invertor; ako nijedna nije blizu, uzima
+     * onu najbližeg kapaciteta. Vraća null ako katalog nema kompatibilan par.
+     *
+     * @return ?array{battery: Battery, inverter: Inverter, inverter_quantity: int}
+     */
+    public function pickBatterySetup(float $systemPowerKwp, float $avgMonthlyConsumptionKwh, ?int $batteryId = null): ?array
+    {
+        $target = $avgMonthlyConsumptionKwh * 12 / 1000 * self::BATTERY_KWH_PER_ANNUAL_MWH;
+
+        $setups = Battery::active()
+            ->when($batteryId, fn ($q) => $q->whereKey($batteryId))
+            ->get()
+            ->map(function (Battery $battery) use ($systemPowerKwp) {
+                $inverter = $this->pickInverter($systemPowerKwp, $battery->voltage_class);
+
+                return $inverter
+                    ? ['battery' => $battery, 'inverter' => $inverter[0], 'inverter_quantity' => $inverter[1]]
+                    : null;
+            })
+            ->filter();
+
+        $close = $setups->filter(fn (array $s) => abs($s['battery']->usable_capacity_kwh - $target) <= $target * self::BATTERY_SIZE_TOLERANCE);
+
+        if ($close->isNotEmpty()) {
+            return $close->sortBy(fn (array $s) => $s['battery']->price_bam + $s['inverter_quantity'] * $s['inverter']->price_bam)->first();
+        }
+
+        return $setups->sortBy(fn (array $s) => abs($s['battery']->usable_capacity_kwh - $target))->first();
+    }
+
+    /**
      * Bira najmanji invertor čija je maksimalna DC snaga dovoljna za cijeli sistem.
      * Ako nijedan pojedinačni invertor nije dovoljno velik, koristi se najveći
      * dostupan u više komada.
      *
-     * @return array{0: Inverter, 1: int}
+     * Sa baterijom dolaze u obzir samo hibridni invertori iste naponske klase.
+     * Bez baterije prednost imaju nehibridni (jeftiniji) invertori.
+     *
+     * @return ?array{0: Inverter, 1: int} null samo kada za bateriju nema kompatibilnog invertora
      */
-    private function pickInverter(float $systemPowerKwp): array
+    public function pickInverter(float $systemPowerKwp, ?string $batteryVoltage = null): ?array
     {
-        $inverter = Inverter::active()
+        $query = function () use ($batteryVoltage) {
+            $q = Inverter::active();
+
+            if ($batteryVoltage !== null) {
+                return $q->where('type', 'hibridni')->where('battery_voltage', $batteryVoltage);
+            }
+
+            return Inverter::active()->where('type', '!=', 'hibridni')->exists()
+                ? $q->where('type', '!=', 'hibridni')
+                : $q;
+        };
+
+        $inverter = $query()
             ->where('max_pv_power_kw', '>=', $systemPowerKwp)
             ->orderBy('max_pv_power_kw')
+            ->orderBy('price_bam')
             ->first();
 
         if ($inverter) {
             return [$inverter, 1];
         }
 
-        $largest = Inverter::active()->orderByDesc('max_pv_power_kw')->first();
+        $largest = $query()->orderByDesc('max_pv_power_kw')->first();
 
         if (! $largest) {
+            if ($batteryVoltage !== null) {
+                return null;
+            }
+
             throw new RuntimeException('Katalog invertora je prazan - dodajte barem jedan invertor.');
         }
 
@@ -143,7 +208,7 @@ class SystemDesignService
             latitude: $latitude,
             longitude: $longitude,
             peakPowerKwp: $systemPowerKwp,
-            systemLossPercent: 14,
+            systemLossPercent: self::SYSTEM_LOSS_PERCENT,
             tiltDeg: $tiltDeg,
             azimuthDeg: $azimuthDeg,
             mountingPlace: $mountingPlace,
@@ -161,5 +226,51 @@ class SystemDesignService
         }
 
         return $result;
+    }
+
+    /**
+     * Satna serija proizvodnje (kWh) za sistem, usklađena sa mjesečnim
+     * vrijednostima iz estimateProduction(): oblik po satima dolazi iz
+     * PVGIS seriescalc, a mjesečni zbirovi (uključujući sjenčanje) iz PVcalc,
+     * pa su prikazana godišnja proizvodnja i simulacija konzistentne.
+     *
+     * @return array{times: array<int, string>, production: array<int, float>, years: int}
+     */
+    public function hourlyProduction(
+        float $latitude,
+        float $longitude,
+        float $tiltDeg,
+        float $azimuthDeg,
+        string $mountingPlace,
+        array $monthly,
+    ): array {
+        $series = $this->pvgis->hourly(
+            latitude: $latitude,
+            longitude: $longitude,
+            systemLossPercent: self::SYSTEM_LOSS_PERCENT,
+            tiltDeg: $tiltDeg,
+            azimuthDeg: $azimuthDeg,
+            mountingPlace: $mountingPlace,
+        );
+
+        $times = array_column($series, 0);
+        $years = count(array_unique(array_map(fn (string $t) => substr($t, 0, 4), $times)));
+
+        $seriesByMonth = [];
+        foreach ($series as [$time, $kwh]) {
+            $month = (int) substr($time, 4, 2);
+            $seriesByMonth[$month] = ($seriesByMonth[$month] ?? 0) + $kwh;
+        }
+
+        $expected = array_column($monthly, 'e_m', 'month');
+
+        $production = [];
+        foreach ($series as [$time, $kwh]) {
+            $month = (int) substr($time, 4, 2);
+            $average = $seriesByMonth[$month] / $years;
+            $production[] = $average > 0 ? $kwh * ($expected[$month] ?? 0) / $average : 0.0;
+        }
+
+        return ['times' => $times, 'production' => $production, 'years' => $years];
     }
 }

@@ -12,8 +12,9 @@ namespace App\Services;
  *    cijeni struje, a preostali višak se predaje u mrežu po nižoj otkupnoj
  *    (izvoznoj) cijeni,
  *  - cijena struje raste po pretpostavljenoj godišnjoj stopi,
- *  - oduzimaju se godišnji troškovi održavanja i jednokratna zamjena
- *    invertora nakon isteka njegove garancije,
+ *  - oduzimaju se godišnji troškovi održavanja, jednokratna zamjena invertora
+ *    nakon isteka njegove garancije i, ako postoji baterija, njene zamjene na
+ *    kraju vijeka trajanja (po današnjoj cijeni),
  *  - prost period povrata = trenutak kada kumulativni (nediskontovani) tok
  *    prvi put postane pozitivan,
  *  - NPV se računa diskontovanjem godišnjeg neto toka.
@@ -21,11 +22,18 @@ namespace App\Services;
 class FinancialCalculationService
 {
     public const HORIZON_YEARS = 25;
+
     public const PANEL_DEGRADATION_RATE = 0.005; // 0.5% godišnje
+
     public const ELECTRICITY_PRICE_ESCALATION = 0.02; // 2% godišnje
+
     public const EXPORT_PRICE_RATIO = 0.5; // otkupna cijena viška = 50% maloprodajne
+
     public const ANNUAL_MAINTENANCE_BAM = 120.0; // redovno održavanje/čišćenje/pregled
+
     public const DISCOUNT_RATE = 0.05; // 5% godišnje, za NPV
+
+    public const BATTERY_CALENDAR_LIFE_YEARS = 15;
 
     /**
      * @return array{
@@ -43,8 +51,16 @@ class FinancialCalculationService
         float $selfConsumptionPercent,
         int $inverterWarrantyYears,
         float $inverterReplacementCostBam,
+        ?float $exportPercent = null,
+        ?int $batteryLifetimeYears = null,
+        float $batteryReplacementCostBam = 0.0,
     ): array {
         $selfConsumptionShare = min(1, max(0, $selfConsumptionPercent / 100));
+        // Bez baterije se u mrežu predaje sve što nije potrošeno; sa baterijom
+        // dio energije se gubi u njoj, pa je udio predaje zadat zasebno.
+        $exportShare = $exportPercent === null
+            ? 1 - $selfConsumptionShare
+            : min(1 - $selfConsumptionShare, max(0, $exportPercent / 100));
 
         $cashflow = [];
         $cumulative = -$totalInvestmentBam;
@@ -57,13 +73,17 @@ class FinancialCalculationService
             $priceThisYear = $electricityPriceBamKwh * (1 + self::ELECTRICITY_PRICE_ESCALATION) ** ($year - 1);
 
             $selfConsumedKwh = $production * $selfConsumptionShare;
-            $exportedKwh = $production - $selfConsumedKwh;
+            $exportedKwh = $production * $exportShare;
 
             $savings = $selfConsumedKwh * $priceThisYear + $exportedKwh * $priceThisYear * self::EXPORT_PRICE_RATIO;
 
             $costs = self::ANNUAL_MAINTENANCE_BAM * (1 + self::ELECTRICITY_PRICE_ESCALATION) ** ($year - 1);
             if ($inverterWarrantyYears > 0 && $year === $inverterWarrantyYears) {
                 $costs += $inverterReplacementCostBam;
+            }
+            // Zamjena u posljednjoj godini horizonta se ne računa.
+            if ($batteryLifetimeYears > 0 && $year < self::HORIZON_YEARS && $year % $batteryLifetimeYears === 0) {
+                $costs += $batteryReplacementCostBam;
             }
 
             $net = $savings - $costs;

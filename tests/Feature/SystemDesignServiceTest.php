@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Battery;
 use App\Models\Inverter;
 use App\Models\Panel;
 use App\Services\SystemDesignService;
@@ -134,5 +135,19 @@ class SystemDesignServiceTest extends TestCase
             $design['total_investment_bam'],
             0.01,
         );
+    }
+
+    public function test_among_suitably_sized_batteries_the_cheapest_complete_setup_wins(): void
+    {
+        $this->inverter(10, ['type' => 'hibridni', 'battery_voltage' => 'lv', 'price_bam' => 3000]);
+        $this->inverter(10, ['type' => 'hibridni', 'battery_voltage' => 'hv', 'price_bam' => 6000]);
+        // Cilj je 7,2 kWh (600 kWh/mjesec): HV je bliži kapacitetom, ali je par skuplji.
+        Battery::factory()->create(['voltage_class' => 'hv', 'usable_capacity_kwh' => 7.5, 'price_bam' => 5000]);
+        $cheaper = Battery::factory()->create(['voltage_class' => 'lv', 'usable_capacity_kwh' => 9.0, 'price_bam' => 4000]);
+        Battery::factory()->create(['voltage_class' => 'lv', 'usable_capacity_kwh' => 2.0, 'price_bam' => 500]);
+
+        $setup = app(SystemDesignService::class)->pickBatterySetup(6, 600);
+
+        $this->assertTrue($setup['battery']->is($cheaper));
     }
 }

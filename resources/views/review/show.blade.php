@@ -52,7 +52,7 @@
                                         <label class="form-label small">Invertor</label>
                                         <select name="inverter_id" class="form-select form-select-sm">
                                             @foreach($inverters as $inverter)
-                                                <option value="{{ $inverter->id }}" {{ $project->inverter_id === $inverter->id ? 'selected' : '' }}>{{ $inverter->label }} - {{ $inverter->price_bam }} BAM</option>
+                                                <option value="{{ $inverter->id }}" {{ $project->inverter_id === $inverter->id ? 'selected' : '' }}>{{ $inverter->label }}@if($inverter->type === 'hibridni') [hibridni{{ $inverter->battery_voltage ? ', '.strtoupper($inverter->battery_voltage) : '' }}]@endif - {{ $inverter->price_bam }} BAM</option>
                                             @endforeach
                                         </select>
                                     </div>
@@ -60,13 +60,23 @@
                                         <label class="form-label small">Broj invertora</label>
                                         <input type="number" min="1" name="inverter_quantity" class="form-control form-control-sm" value="{{ $project->inverter_quantity }}">
                                     </div>
+                                    <div class="col-12">
+                                        <label class="form-label small">Baterija</label>
+                                        <select name="battery_id" class="form-select form-select-sm">
+                                            <option value="">Bez baterije</option>
+                                            @foreach($batteries as $battery)
+                                                <option value="{{ $battery->id }}" {{ (int) old('battery_id', $project->battery_id) === $battery->id ? 'selected' : '' }}>{{ $battery->label }}, {{ \App\Models\Battery::VOLTAGE_CLASSES[$battery->voltage_class] ?? $battery->voltage_class }} - {{ $battery->price_bam }} BAM</option>
+                                            @endforeach
+                                        </select>
+                                        <div class="form-text">Baterija traži hibridni invertor iste naponske klase. Trošak ugradnje uskladite sa izborom.</div>
+                                    </div>
                                     <div class="col-md-4">
                                         <label class="form-label small">Cijena struje (BAM/kWh)</label>
                                         <input type="number" step="0.001" name="electricity_price_bam_kwh" class="form-control form-control-sm" value="{{ $project->electricity_price_bam_kwh }}">
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label small">Samopotrošnja (%)</label>
-                                        <input type="number" step="1" min="0" max="100" name="self_consumption_percent" class="form-control form-control-sm" value="{{ $project->self_consumption_percent }}">
+                                        <label class="form-label small">Samopotrošnja bez baterije (%)</label>
+                                        <input type="number" step="0.01" min="0" max="100" name="self_consumption_percent" class="form-control form-control-sm" placeholder="simulacija" value="{{ old('self_consumption_percent', $project->self_consumption_source === 'manual' ? ($project->scenario_comparison['without_battery']['self_consumption_percent'] ?? null) : null) }}">
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small">Trošak ugradnje (BAM)</label>
@@ -92,6 +102,7 @@
                         <h3 class="h6 fw-bold mb-3">Trenutni sistem i isplativost</h3>
                         <div class="d-flex justify-content-between border-bottom py-2 small"><span>Panel</span><strong>{{ $project->panel?->label }} × {{ $project->panel_quantity }}</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2 small"><span>Invertor</span><strong>{{ $project->inverter?->label }} × {{ $project->inverter_quantity }}</strong></div>
+                        <div class="d-flex justify-content-between border-bottom py-2 small"><span>Baterija</span><strong>{{ $project->include_battery ? ($project->battery?->label ?? 'uklonjena iz kataloga') : 'bez baterije' }}</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2 small"><span>Snaga</span><strong>{{ $project->system_power_kwp }} kWp</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2 small"><span>Godišnja proizvodnja</span><strong>{{ number_format($project->annual_production_kwh, 0, ',', '.') }} kWh</strong></div>
                         <div class="d-flex justify-content-between border-bottom py-2 small"><span>Ukupna investicija</span><strong>{{ number_format($project->total_investment_bam, 0, ',', '.') }} BAM</strong></div>
@@ -99,6 +110,8 @@
                         <div class="d-flex justify-content-between py-2 small"><span>NPV (25 god.)</span><strong>{{ number_format($project->npv_25y_bam, 0, ',', '.') }} BAM</strong></div>
                     </div>
                 </div>
+
+                <x-scenario-comparison :project="$project" />
 
                 <x-status-timeline :project="$project" />
 

@@ -112,6 +112,7 @@
                             <div class="dropdown-menu" aria-labelledby="adminDropdown">
                                 <a class="dropdown-item" href="{{ route('admin.panels.index') }}">{{ __('Paneli') }}</a>
                                 <a class="dropdown-item" href="{{ route('admin.inverters.index') }}">{{ __('Invertori') }}</a>
+                                <a class="dropdown-item" href="{{ route('admin.batteries.index') }}">{{ __('Baterije') }}</a>
                             </div>
                         </li>
                     @endif
